@@ -199,23 +199,26 @@ function show() {
       (data.items.length ? '<br><br><button onclick="skipped=0;i=0;show()">Show the skipped ones again</button>' : '') + '</div>';
     return;
   }
-  var x = data.items[i], noAcc = !x.ACCOUNT;
+  var x = data.items[i], noAcc = !x.ACCOUNT, grab = x.KIND === 'GRAB';  // a Grab trip: account and description only
   x._files = x._files || 0;
   var opts = (noAcc ? '<option value="">choose…</option>' : '') + data.accounts.concat(
       x.ACCOUNT && data.accounts.indexOf(x.ACCOUNT) < 0 ? [x.ACCOUNT] : []).map(function (a) {
     return '<option' + (a === x.ACCOUNT ? ' selected' : '') + '>' + esc(a) + '</option>'; }).join('');
-  var src = x['SLIP FILE'] ? 'See slip' : x.EMAIL ? 'See email' : '';
+  var src = x['SLIP FILE'] ? (grab ? 'See receipt' : 'See slip') : x.EMAIL ? 'See email' : '';
   m.innerHTML = h +
     '<div class="card">' +
     '<span class="why' + (noAcc ? ' need' : '') + '">' + esc(x.WHY) + '</span><span class="count">' + (i + 1) + ' of ' + data.items.length + '</span>' +
     '<div class="amount">' + (x.AMOUNT ? esc(x.AMOUNT) : '—') + ' THB</div>' +  // always there, even before the amount is known
     '<div class="when">' + esc(x.DATE) + (x.TIME ? ' · ' + esc(x.TIME) : '') + ' · ' + esc(x.BANK) + '</div>' +
-    (x.NOTE ? '<div class="note">Note: ' + esc(x.NOTE) + '</div>' : '') +
+    (grab ? '<div class="note">' + esc(x.PAYEE) + (x.NOTE ? '<br>' + esc(x.NOTE) : '') + '</div>'
+          : (x.NOTE ? '<div class="note">Note: ' + esc(x.NOTE) + '</div>' : '')) +
+    (grab ? '<input type="hidden" id="aka" value="">' :
     '<div id="split">' + splitHtml(x) + '</div>' +
     '<label>Payee</label><input type="text" id="aka" value="' + esc(x.AKA || x.PAYEE) + '">' +
-    ((x.AKA || x.PAYEE) !== x.PAYEE ? '<div class="printed">As printed: ' + esc(x.PAYEE) + '</div>' : '') +
+    ((x.AKA || x.PAYEE) !== x.PAYEE ? '<div class="printed">As printed: ' + esc(x.PAYEE) + '</div>' : '')) +
     '<label>Account</label><select id="account"' + (noAcc ? ' class="empty"' : '') + '>' + opts + '</select>' +
-    (x.RULE ? '<div class="printed">Rule already set: always ' + esc(x.RULE) + ' for this payee</div><input type="checkbox" id="always" hidden>'
+    (grab ? '<input type="checkbox" id="always" hidden>' :
+     x.RULE ? '<div class="printed">Rule already set: always ' + esc(x.RULE) + ' for this payee</div><input type="checkbox" id="always" hidden>'
             : '<div class="check"><input type="checkbox" id="always"><span>Make it the rule for this payee (no rule yet)</span></div>') +
     '<label>What it was for (optional)</label><input type="text" id="description" autocapitalize="characters" style="text-transform:uppercase">' +
     (x.INVOICE === 'YES' ? '<div class="inv"><b>Invoice</b><div class="seg" id="inv">' +
@@ -223,7 +226,7 @@ function show() {
       '<button data-v="LATER" onclick="invoice(this)">Coming later</button>' +
       '<button data-v="NONE" onclick="invoice(this)">No invoice</button></div></div>' : '') +
     '<div class="row2">' + (src ? '<button onclick="see()">' + src + '</button>' : '') +
-      '<button onclick="addFile(\'' + esc(x.KEY) + '\')">Add file</button></div>' +
+      (grab ? '' : '<button onclick="addFile(\'' + esc(x.KEY) + '\')">Add file</button>') + '</div>' +
     '<div class="added" id="added">' + (x._files ? x._files + ' file(s) added ✓' : '') + '</div>' +
     '<div class="buttons"><button onclick="skip()">Skip</button><button class="primary" onclick="ok()">OK</button></div>' +
     '</div>';
@@ -278,7 +281,7 @@ function splitLeft() {
 // OK: what changed on the card is saved; nothing changed = seen
 function ok() {
   var x = data.items[i], acc = $('account').value, aka = $('aka').value.trim(), on = document.querySelector('#inv .on');
-  var a = {account: acc && acc !== x.ACCOUNT ? acc : '', aka: aka && aka !== (x.AKA || x.PAYEE) ? aka : '',
+  var a = {account: acc && acc !== x.ACCOUNT ? acc : '', aka: aka && x.KIND !== 'GRAB' && aka !== (x.AKA || x.PAYEE) ? aka : '',
            always: $('always').checked, description: $('description').value.trim().toUpperCase(), invoice: on ? on.getAttribute('data-v') : ''};
   if (!acc) { alert('Pick the account first (or Skip).'); return; }
   if (a.always && !a.account) a.account = acc;
