@@ -140,6 +140,11 @@ function runState(r) {
                        c: '', busy: true};
   if (waiting) return pcOff ? {t: 'Your PC is not reachable at the moment' + (seen ? ' (last seen ' + hm(r['PC SEEN']) + ')' : '') + '. The run will start as soon as it is on again.', c: 'bad', busy: true}
                             : {t: 'Requested at ' + hm(req) + '. Starting within a minute…', c: '', busy: true};
+  // a scheduled run (09:00 / 18:00) that did not happen: PC off or asleep (Jay 22 Nov 2026)
+  var d30 = new Date(now - 30 * 60000), slot = new Date(d30);
+  slot.setHours(d30.getHours() >= 18 ? 18 : d30.getHours() >= 9 ? 9 : -6, 0, 0, 0);
+  if (wrote && wrote < slot && (!seen || seen < slot))
+    return {t: 'The ' + String(slot.getHours()).padStart(2, '0') + ':00 run did not happen: your PC was off or asleep' + (seen ? ' (last seen ' + hm(r['PC SEEN']) + ')' : '') + '. It runs as soon as the PC is on again.', c: 'bad', busy: false};
   var ended = dmy(r.ENDED);
   if (r.STATE === 'DONE' && ended && (runAsked || now - ended < 12 * 3600000))
     return {t: (r.KIND === 'quick' ? 'Run finished ' : 'Last run finished ') + hm(r.ENDED) + (r.OK === 'NO' ? ' with failures' : '') + '. ' + (r.RESULT || ''),
