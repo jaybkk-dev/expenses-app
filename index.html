@@ -219,7 +219,8 @@ function show() {
     '<label>Account</label><select id="account"' + (noAcc ? ' class="empty"' : '') + '>' + opts + '</select>' +
     (grab ? '<input type="checkbox" id="always" hidden>' :
      x.RULE ? '<div class="printed">Rule already set: always ' + esc(x.RULE) + ' for this payee</div><input type="checkbox" id="always" hidden>'
-            : '<div class="check"><input type="checkbox" id="always"><span>Make it the rule for this payee (no rule yet)</span></div>') +
+            : (noteWord(x) ? '<div class="check"><input type="checkbox" id="always"><span>Make it the rule for the note word ' + esc(noteWord(x)) + '</span></div>'
+                           : '<div class="check"><input type="checkbox" id="always"><span>Make it the rule for this payee (no rule yet)</span></div>')) +
     '<label>What it was for (optional)</label><input type="text" id="description" autocapitalize="characters" style="text-transform:uppercase">' +
     (x.INVOICE === 'YES' ? '<div class="inv"><b>Invoice</b><div class="seg" id="inv">' +
       '<button data-v="NOW" onclick="invoice(this)">Attach now</button>' +
@@ -417,6 +418,9 @@ function cashTotal() {
   var p = cashParts(), t = p.reduce(function (s, x) { return s + num(x.amount); }, 0);
   $('c_total').textContent = p.length > 1 ? 'Total ' + t.toLocaleString('en-US', {minimumFractionDigits: 2}) + ' THB, ' + p.length + ' parts' : '';
 }
+// a card about a note word (Jay 22 Nov 2026: "LH" on a slip should teach LH = LA HACIENDITA, not a payee rule)
+function noteWord(x) { var m = /^Note "([^"]+)"/.exec(x.WHY || ''); return m ? m[1] : ''; }
+
 // the phone's calendar (its pop-up follows the phone's language); the field always shows dd/mm/yyyy
 function cashCal() {
   var c = $('c_cal'), m = $('c_date').value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
