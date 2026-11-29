@@ -37,6 +37,7 @@
   .row2 button { font-size:15px; padding:10px; font-weight:500; }
   .seg { display:flex; gap:6px; margin-top:6px; }
   .seg button { font-size:14px; padding:9px 4px; font-weight:500; }
+  .part button.on { background:var(--chip); border-color:var(--navy); color:var(--navy); font-weight:700; }
   .seg button.on { background:var(--chip); border-color:var(--navy); color:var(--navy); font-weight:700; }
   .inv { margin-top:14px; padding:10px; border-radius:8px; background:var(--chip); font-size:14px; }
   .added { font-size:13px; color:var(--ok); margin-top:6px; }
@@ -391,6 +392,8 @@ function cashForm() {
       '<button data-v="CASH" class="on" onclick="cashHow(this)">Cash in hand</button>' +
       '<button data-v="SCB" onclick="cashHow(this)">Into SCB</button><button data-v="BBL" onclick="cashHow(this)">Into BBL</button></div>' +
     '<label>From</label><select id="c_origin">' + opt(data.cashIn.origins) + '</select>' +
+    '<label>By (optional): who handed or deposited it</label><div class="part"><input type="text" id="c_by" placeholder="name">' +
+      '<button id="c_byfile" onclick="cashByFile(this)">From file</button></div>' +
     '<label>Amount (THB) and For</label><div id="c_parts"></div>' +
     '<div class="left" id="c_total"></div>' +
     '<div class="row2"><button onclick="cashPart()">+ Split: another amount</button></div>' +
@@ -429,13 +432,19 @@ function cashCal() {
 }
 function cashCalPicked(c) { if (c.value) $('c_date').value = c.value.split('-').reverse().join('/'); }
 function cashHow(b) { [].forEach.call(b.parentNode.children, function (e) { e.classList.remove('on'); }); b.classList.add('on'); cash.how = b.getAttribute('data-v'); }
+// BY (Jay 30 Nov 2026): a name typed, or "From file": the name read off the deposit slip / photo
+function cashByFile(b) {
+  var on = !b.classList.contains('on'), i = $('c_by');
+  b.classList.toggle('on', on); i.disabled = on; i.value = ''; i.placeholder = on ? 'read from the slip' : 'name';
+}
 function cashFile(b) { cash.file = b; $('c_added').textContent = 'Photo added ✓'; }
 function cashSave() {
   var m = $('c_date').value.trim().match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/);
   var iso = m ? (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2) : '';
   if (!m || Number(m[2]) > 12 || Number(m[1]) > 31) { alert('Date as dd/mm/yyyy, e.g. 17/11/2026.'); return; }
   var c = {date: iso, parts: cashParts(), how: cash.how, origin: $('c_origin').value,
-           note: $('c_note').value.trim(), file: cash.file};
+           note: $('c_note').value.trim(), file: cash.file,
+           by: $('c_byfile').classList.contains('on') ? 'FROM FILE' : $('c_by').value.trim().toUpperCase()};
   if (!c.date || !c.origin || c.parts.some(function (p) { return !(num(p.amount) > 0) || !p.account; })) {
     alert('Date, From, and an amount and For on every line are needed.'); return; }
   busy(true); toast('Saving…');
