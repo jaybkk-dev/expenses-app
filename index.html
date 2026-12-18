@@ -1,23 +1,230 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Expenses</title>
+<title>Rules</title>
 <style>
-  :root { --bg: #ffffff; --fg: #213354; --muted: #5b6478; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #14181f; --fg: #e8ecf3; --muted: #9aa3b5; } }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.5 Roboto, system-ui, sans-serif; }
-  main { max-width: 32rem; margin: 18vh auto 0; padding: 0 16px; }
-  h1 { font-size: 1.4rem; margin: 0 0 .6rem; }
-  p { color: var(--muted); margin: 0 0 .8rem; }
+  :root { --bg:#f4f6fa; --card:#fff; --ink:#1d2433; --muted:#5f687b; --line:#ccd3e0; --navy:#21345a; --accent:#2f6fde; --warn:#b3261e; --chip:#e8edf7; --ok:#1e7a46; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151c; --card:#1b2029; --ink:#e7eaf1; --muted:#9aa3b5; --line:#2f3745; --navy:#8fb0ff; --accent:#3f78e0; --warn:#ff8a80; --chip:#252c3a; --ok:#58b884; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.4 Roboto, -apple-system, "Segoe UI", sans-serif; padding-bottom:90px; }
+  header { padding:16px 16px 4px; display:flex; justify-content:space-between; align-items:center; max-width:600px; margin:auto; }
+  h1 { margin:0; font-size:22px; color:var(--navy); }
+  h2 { font-size:15px; color:var(--navy); margin:22px 0 8px; }
+  main { padding:4px 16px; max-width:600px; margin:auto; }
+  button { font:600 15px/1.2 inherit; font-family:inherit; min-height:44px; padding:10px 14px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.small { min-height:40px; padding:8px 12px; font-size:14px; }
+  button:disabled { opacity:.5; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:10px; overflow-wrap:anywhere; }
+  .who { font-weight:700; }
+  .what { margin-top:2px; }
+  .sub { color:var(--muted); font-size:13px; margin-top:4px; }
+  .acc { color:var(--navy); font-weight:700; }
+  .row { display:flex; gap:8px; margin-top:12px; }
+  .row button { flex:1; }
+  .state { font-size:14px; margin-top:8px; color:var(--muted); }
+  .state.bad { color:var(--warn); }
+  .state.ok { color:var(--ok); }
+  .msg { color:var(--muted); padding:20px 0; text-align:center; }
+  .msg.bad { color:var(--warn); }
+  details { overflow:hidden; background:var(--card); border:1px solid var(--line); border-radius:12px; margin-bottom:10px; }
+  summary { padding:14px; font-weight:600; cursor:pointer; min-height:48px; }
+  summary span { color:var(--muted); font-weight:400; }
+  details .card { border:0; border-top:1px solid var(--line); border-radius:0; margin:0; }
+  label { display:block; font-size:14px; color:var(--muted); margin:14px 0 4px; }
+  input, select { width:100%; font:16px inherit; font-family:inherit; min-height:46px; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); }
+  .two { display:flex; gap:10px; } .two > div { flex:1; min-width:0; }
+  .sheet { position:fixed; inset:0; background:var(--bg); z-index:5; overflow:auto; padding:16px 16px 40px; }
+  .sheet > div { max-width:568px; margin:auto; }
+  .foot { color:var(--muted); font-size:12px; text-align:center; padding:20px 0; }
+  [hidden] { display:none !important; }
 </style>
 </head>
 <body>
-<main>
-  <h1>This app is retired</h1>
-  <p>Everything now happens in the Telegram chat with your expenses assistant: questions, answers, cash in and out, files.</p>
-  <p>Payments are picked up on their own as they arrive; there is no Run now any more.</p>
-</main>
+<header><h1>Rules</h1><button class="primary small" id="add" hidden>+ New rule</button></header>
+<main id="main"><div class="msg">Loading…</div></main>
+<div class="sheet" id="form" hidden><div></div></div>
+<script>
+var EXEC = 'https://script.google.com/macros/s/AKfycbwLz9b6ZYBZy8S0_GY7fM2zKN73b3jtfSmOe6sOLeBM9wpjmL2ezSm-jwVGCM7QmAUV/exec';
+var K = (function () { var m = location.hash.match(/k=([^&]+)/); if (m) { try { localStorage.setItem('k', m[1]); } catch (e) {} return m[1]; }
+  try { return localStorage.getItem('k') || ''; } catch (e) { return ''; } })();
+var NAMES = {'SLIP NOTE': 'Words in your slip notes', 'PAYEE ACCOUNT': 'Payees with one account', 'PAYEE NAME': 'Names shown', 'GRAB': 'Grab',
+  'MONTHLY CHARGE': 'Monthly charges', 'MONTHLY MONEY IN': 'Monthly money in', 'MONEY IN': 'Money in', 'DOCUMENT': 'Document expected', 'VAT': 'VAT'};
+var data = null, mine = load();   // mine: the answers made on this phone, by id, until the run has taken them
+var $ = function (id) { return document.getElementById(id); };
+
+function load() { try { return JSON.parse(localStorage.getItem('answers') || '{}'); } catch (e) { return {}; } }
+function keep() { try { localStorage.setItem('answers', JSON.stringify(mine)); } catch (e) {} }
+function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+function button(text, cls, f) { var b = el('button', cls, text); b.type = 'button'; b.onclick = f; return b; }
+function call(fn, args) {
+  return fetch(EXEC, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({fn: fn, args: [K].concat(args || [])})})
+    .then(function (r) { return r.json(); }).then(function (j) { if (j.error) throw new Error(j.error); return j.ok; });
+}
+function money(s) { var n = Number(s); return s && !isNaN(n) ? n.toLocaleString('en-US', {minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2}) : s; }
+function amount(r) { var a = r['AMOUNT FROM'], b = r['AMOUNT TO']; return !a && !b ? '' : a === b || !b ? money(a) + ' THB' : money(a) + ' to ' + money(b) + ' THB'; }
+function who(r) { return r['NOTE WORD'] ? 'Note “' + r['NOTE WORD'] + '”' + (r.AKA ? ', ' + r.AKA : '') : r.AKA || r['PRINTED NAME'] || 'Grab ' + (r.GRAB || '').toLowerCase(); }
+function what(r) {
+  var p = [];
+  if (r['VAT SHARE']) p.push('VAT is ' + r['VAT SHARE'] + ' of the price');
+  if (amount(r)) p.push(amount(r));
+  if (r.DAY) p.push('every month, day ' + r.DAY.replace('-', ' to '));
+  if (r['DOCUMENT EXPECTED']) p.push(r['DOCUMENT EXPECTED'] === 'YES' ? 'sends a document' : 'no document expected');
+  if (r.STATUS === 'NEVER') p.push('several accounts: no rule');
+  if (r.FROM) p.push('from ' + r.FROM);
+  if (r.TO) p.push('until ' + r.TO);
+  return p.join(', ');
+}
+function answerFor(rule) { var a = null; Object.keys(mine).forEach(function (i) { if (mine[i].rule === rule && mine[i].action !== 'CANCELLED') a = mine[i]; }); return a; }
+var WORDS = {YES: 'Yes', NO: 'No', EDIT: 'Changed', STOP: 'Stopped', NEW: 'New rule'};
+
+function save(a) { mine[a.id] = a; a.state = 'saving'; keep(); draw(); send(a); }
+function send(a) {
+  call('rulesSave', [{id: a.id, rule: a.rule, action: a.action, fields: a.fields || {}, was: a.was || {}}]).then(function (r) {
+    if (a.action === 'CANCELLED') { delete mine[a.id]; if (r.late) return refresh(); } else a.state = r.late ? 'taken' : 'saved';
+    keep(); draw();
+  }).catch(function () { a.state = 'failed'; keep(); draw(); });
+}
+function id() { return 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+function was(r) { var o = {}; ['PRINTED NAME', 'NOTE WORD', 'ACCOUNT', 'AKA', 'AMOUNT FROM', 'AMOUNT TO', 'DAY', 'STATUS'].forEach(function (h) { o[h] = r[h] || ''; }); return o; }
+function answer(r, action, fields) { save({id: id(), rule: r ? r.RULE : 'NEW', action: action, fields: fields || {}, was: r ? was(r) : {}, text: r ? who(r) : ''}); }
+
+function stateLine(a) {
+  var box = el('div'), s = el('div', 'state' + (a.state === 'failed' ? ' bad' : ' ok'),
+    WORDS[a.action] + ': ' + ({saving: 'saving…', saved: 'saved, applied at the next run', failed: 'not saved yet, it is kept on this phone', taken: 'already applied'}[a.state] || 'saved'));
+  var row = el('div', 'row');
+  if (a.state === 'failed') row.appendChild(button('Try again', 'small', function () { save(a); }));
+  if (a.state !== 'saving' && a.state !== 'taken') row.appendChild(button('Undo', 'small', function () {
+    if (a.state === 'failed' && a.neverSent) { delete mine[a.id]; keep(); draw(); } else { a.action = 'CANCELLED'; save(a); } }));
+  box.appendChild(s); box.appendChild(row); return box;
+}
+function card(r) {
+  var c = el('div', 'card'), a = answerFor(r.RULE), ask = r.STATUS === 'PROPOSED' || r.STATUS === 'SUSPENDED';
+  var shown = a && a.fields ? Object.assign({}, r, a.fields) : r;
+  var w = el('div'); w.appendChild(el('span', 'who', who(shown)));
+  if (shown.ACCOUNT) { w.appendChild(document.createTextNode(' → ')); w.appendChild(el('span', 'acc', shown.ACCOUNT)); }
+  c.appendChild(w);
+  if (what(shown)) c.appendChild(el('div', 'what', what(shown)));
+  if (ask && r.EVIDENCE) c.appendChild(el('div', 'sub', r.EVIDENCE));
+  if (r['PRINTED NAME']) c.appendChild(el('div', 'sub', 'Printed as: ' + r['PRINTED NAME']));
+  if (a) { c.appendChild(stateLine(a)); return c; }
+  var row = el('div', 'row');
+  if (ask) {
+    row.appendChild(button('Yes', 'primary', function () { answer(r, 'YES'); }));
+    row.appendChild(button('No', '', function () { answer(r, 'NO'); }));
+  }
+  if (ask && !r['VAT SHARE'] || r.STATUS === 'ACTIVE' && !r.GRAB && !r['DOCUMENT EXPECTED'] && !ended(r)) row.appendChild(button('Change', ask ? '' : 'small', function () { openForm(r); }));
+  if (r.STATUS === 'ACTIVE' && !r.GRAB && !ended(r)) row.appendChild(button('Stop', 'small', function () { answer(r, 'STOP'); }));
+  if (row.children.length) c.appendChild(row);
+  return c;
+}
+function ended(r) { var m = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(r.TO || ''); return !!m && new Date(m[3], m[2] - 1, +m[1] + 1) < new Date(); }
+
+function draw() {
+  if (!data) return;
+  var open = {}, y = window.scrollY, find = $('find') ? $('find').value : '', had = document.activeElement && document.activeElement.id === 'find';
+  document.querySelectorAll('details[open]').forEach(function (d) { open[d.dataset.k] = 1; });
+  var m = $('main'); m.textContent = '';
+  var ask = data.rules.filter(function (r) { return r.STATUS === 'PROPOSED' || r.STATUS === 'SUSPENDED'; });
+  var left = ask.filter(function (r) { return !answerFor(r.RULE); });
+  m.appendChild(el('h2', '', ask.length ? 'To decide: ' + left.length + (left.length < ask.length ? ' of ' + ask.length : '') : 'Nothing to decide'));
+  ask.forEach(function (r) { m.appendChild(card(r)); });
+  var fresh = Object.keys(mine).map(function (i) { return mine[i]; }).filter(function (a) { return a.rule === 'NEW' && a.action !== 'CANCELLED'; });
+  if (fresh.length) {
+    m.appendChild(el('h2', '', 'New rules'));
+    fresh.forEach(function (a) { var c = el('div', 'card'), f = a.fields, w = el('div');
+      w.appendChild(el('span', 'who', who(f))); w.appendChild(document.createTextNode(' → ')); w.appendChild(el('span', 'acc', f.ACCOUNT)); c.appendChild(w);
+      if (what(f)) c.appendChild(el('div', 'what', what(f))); c.appendChild(stateLine(a)); m.appendChild(c); });
+  }
+  if (data.done.length) {
+    m.appendChild(el('h2', '', 'Last answers'));
+    data.done.forEach(function (a) { var r = data.rules.filter(function (x) { return x.RULE === a.RULE; })[0], f = {}; try { f = JSON.parse(a.FIELDS || '{}'); } catch (e) {}
+      var c = el('div', 'card'), bad = a.RESULT.indexOf('NOT') === 0;
+      c.appendChild(el('div', 'who', who(r || f))); c.appendChild(el('div', 'state ' + (bad ? 'bad' : 'ok'),
+        bad ? 'Not applied: ' + a.RESULT.replace(/^NOT APPLIED: /, '') : (WORDS[a.ACTION] || a.ACTION) + ': applied ' + a['DONE AT'])); m.appendChild(c); });
+  }
+  m.appendChild(el('h2', '', 'All rules'));
+  var s = el('input'); s.id = 'find'; s.type = 'search'; s.placeholder = 'Find a payee, word or account'; s.setAttribute('aria-label', 'Find a rule'); s.value = find; s.style.marginBottom = '10px';
+  s.oninput = draw; m.appendChild(s); if (had) { s.focus(); s.setSelectionRange(find.length, find.length); }
+  var q = find.trim().toLowerCase(), any = false;
+  Object.keys(NAMES).forEach(function (k) {
+    var rs = data.rules.filter(function (r) { return r.CATEGORY === k && ask.indexOf(r) < 0 && r.STATUS !== 'NO' &&
+      (!q || [r.AKA, r['PRINTED NAME'], r['NOTE WORD'], r.ACCOUNT, r.GRAB, r.RULE].join(' ').toLowerCase().indexOf(q) >= 0); });
+    if (!rs.length) return;
+    any = true;
+    var d = el('details'), t = el('summary', '', NAMES[k] + ' '); d.dataset.k = k; t.appendChild(el('span', '', '(' + rs.length + ')')); d.appendChild(t);
+    var fill = function () { if (d.children.length < 2) rs.forEach(function (r) { d.appendChild(card(r)); }); };
+    if (open[k] || q) { d.open = true; fill(); }
+    d.ontoggle = function () { if (d.open) fill(); };
+    m.appendChild(d);
+  });
+  if (!any) m.appendChild(el('div', 'msg', 'No rule found'));
+  m.appendChild(el('div', 'foot', 'Version ' + data.version));
+  $('add').hidden = false; window.scrollTo(0, y);
+}
+
+function field(box, name, text, value, hint) { var l = el('label', '', text), i = el('input'); i.name = name; i.value = value || ''; i.id = 'f-' + name.replace(' ', '-'); l.htmlFor = i.id;
+  if (hint) i.placeholder = hint; if (/AMOUNT/.test(name)) i.inputMode = 'decimal'; i.autocomplete = 'off'; box.appendChild(l); box.appendChild(i); return i; }
+function openForm(r) {
+  var s = $('form'), b = s.firstElementChild; b.textContent = ''; s.hidden = false; s.scrollTop = 0;
+  b.appendChild(el('h1', '', r ? 'Change this rule' : 'New rule'));
+  var kind = r ? (r.DAY ? 'month' : r['NOTE WORD'] ? 'note' : 'payee') : 'payee', box = el('div');
+  if (!r) { var l = el('label', '', 'What kind?'), k = el('select'); k.id = 'f-kind'; l.htmlFor = 'f-kind';
+    [['payee', 'A payee always goes to one account'], ['note', 'A word in my slip note gives the account'], ['month', 'A charge that comes every month']].forEach(function (o) { var e = el('option', '', o[1]); e.value = o[0]; k.appendChild(e); });
+    k.onchange = function () { kind = k.value; fields(); }; b.appendChild(l); b.appendChild(k); }
+  b.appendChild(box);
+  function fields() {
+    box.textContent = ''; r = r || null; var v = r || {};
+    if (kind === 'note' || v['NOTE WORD']) field(box, 'NOTE WORD', 'Word in the slip note', v['NOTE WORD']);
+    if (kind !== 'note' || v['PRINTED NAME']) field(box, 'PRINTED NAME', r ? 'Name as printed (several: put ; between them)' : 'Name as printed on the slip or receipt', v['PRINTED NAME']);
+    if (kind !== 'note' && r) field(box, 'AKA', 'Name shown', v.AKA);
+    var l = el('label', '', r && r.DIRECTION === 'IN' ? 'Where the money comes from' : 'Account'), a = el('select'); a.name = 'ACCOUNT'; a.id = 'f-ACCOUNT'; l.htmlFor = a.id;
+    var list = r && r.DIRECTION === 'IN' ? data.origins : data.accounts;
+    if (!v.ACCOUNT) a.appendChild(el('option', '', ''));
+    (v.ACCOUNT && list.indexOf(v.ACCOUNT) < 0 ? [v.ACCOUNT] : []).concat(list).forEach(function (x) { var o = el('option', '', x); o.value = x; if (x === v.ACCOUNT) o.selected = true; a.appendChild(o); });
+    box.appendChild(l); box.appendChild(a);
+    if (kind === 'month') { var t = el('div', 'two'), x = el('div'), y = el('div'); t.appendChild(x); t.appendChild(y); box.appendChild(t);
+      field(x, 'AMOUNT FROM', 'Amount, or lowest', v['AMOUNT FROM']); field(y, 'AMOUNT TO', 'Highest, if it varies', v['AMOUNT TO'] === v['AMOUNT FROM'] ? '' : v['AMOUNT TO']);
+      field(box, 'DAY', 'Day of the month', v.DAY, '5 or 5-7'); }
+  }
+  fields();
+  var err = el('div', 'state bad'), row = el('div', 'row'); b.appendChild(err); b.appendChild(row);
+  row.appendChild(button('Cancel', '', function () { s.hidden = true; }));
+  row.appendChild(button(r && r.STATUS !== 'ACTIVE' ? 'Save as Yes' : 'Save', 'primary', function () {
+    var f = {}; box.querySelectorAll('input,select').forEach(function (i) { f[i.name] = i.value.trim(); });
+    if ('NOTE WORD' in f && !f['NOTE WORD']) return err.textContent = 'Type the word.';
+    if ('PRINTED NAME' in f && !f['PRINTED NAME']) return err.textContent = 'Type the name.';
+    if (!f.ACCOUNT && !(r && !r.ACCOUNT)) return err.textContent = 'Choose the account.';
+    if (kind === 'month') {
+      var n = function (x) { return /^\d[\d,]*(\.\d+)?$/.test(x); };
+      if (f['AMOUNT FROM'] && !n(f['AMOUNT FROM']) || f['AMOUNT TO'] && !n(f['AMOUNT TO'])) return err.textContent = 'An amount is digits only, like 585.';
+      f['AMOUNT FROM'] = f['AMOUNT FROM'].replace(/,/g, ''); f['AMOUNT TO'] = f['AMOUNT TO'].replace(/,/g, '') || f['AMOUNT FROM'];
+      if (!/^\d{1,2}(\s*-\s*\d{1,2})?$/.test(f.DAY)) return err.textContent = 'The day is a number, like 5, or 5-7.';
+    }
+    s.hidden = true; answer(r, r ? 'EDIT' : 'NEW', f);
+  }));
+}
+$('add').onclick = function () { openForm(null); };
+
+function refresh() {
+  return call('rulesData').then(function (d) {
+    data = d; var waiting = {}; d.waiting.forEach(function (a) { waiting[a.ID] = a; });
+    Object.keys(mine).forEach(function (i) { if (mine[i].state === 'saved' || mine[i].state === 'taken') if (!waiting[i]) delete mine[i]; });  // the run has taken it
+    d.waiting.forEach(function (a) { if (!mine[a.ID]) { var f = {}; try { f = JSON.parse(a.FIELDS || '{}'); } catch (e) {} mine[a.ID] = {id: a.ID, rule: a.RULE, action: a.ACTION, fields: f, was: {}, state: 'saved'}; } });
+    Object.keys(mine).forEach(function (i) { if (mine[i].state === 'failed' || mine[i].state === 'saving') send(mine[i]); });
+    keep(); draw();
+  }).catch(function (e) {
+    if (data) return;
+    var m = $('main'); m.textContent = ''; m.appendChild(el('div', 'msg bad', /Not allowed/.test(e.message) ? 'This link is not complete. Open the full link again.' : 'No connection. What you answered is kept on this phone.'));
+    m.appendChild(button('Try again', 'primary', function () { refresh(); }));
+  });
+}
+document.addEventListener('visibilitychange', function () { if (!document.hidden && $('form').hidden) refresh(); });
+refresh();
+</script>
 </body>
 </html>
