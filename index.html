@@ -24,6 +24,7 @@
   .what { margin-top:2px; }
   .sub { color:var(--muted); font-size:13px; margin-top:4px; }
   .acc { color:var(--navy); font-weight:700; }
+  textarea { min-height:110px; }
   .row { display:flex; gap:8px; margin-top:12px; }
   .row button { flex:1; }
   .state { font-size:14px; margin-top:8px; color:var(--muted); }
@@ -36,7 +37,7 @@
   summary span { color:var(--muted); font-weight:400; }
   details .card { border:0; border-top:1px solid var(--line); border-radius:0; margin:0; }
   label { display:block; font-size:14px; color:var(--muted); margin:14px 0 4px; }
-  input, select { width:100%; font:16px inherit; font-family:inherit; min-height:46px; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); }
+  input, select, textarea { width:100%; font:16px inherit; font-family:inherit; min-height:46px; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); }
   .two { display:flex; gap:10px; } .two > div { flex:1; min-width:0; }
   .sheet { position:fixed; inset:0; background:var(--bg); z-index:5; overflow:auto; padding:16px 16px 40px; }
   .sheet > div { max-width:568px; margin:auto; }
@@ -80,26 +81,56 @@ function what(r) {
   return p.join(', ');
 }
 function answerFor(rule) { var a = null; Object.keys(mine).forEach(function (i) { if (mine[i].rule === rule && mine[i].action !== 'CANCELLED') a = mine[i]; }); return a; }
-var WORDS = {YES: 'Yes', NO: 'No', EDIT: 'Changed', STOP: 'Stopped', NEW: 'New rule'};
+var WORDS = {YES: 'Yes', NO: 'No', EDIT: 'Changed', STOP: 'Stopped', NEW: 'New rule', REMOVE: 'Removed', NOTE: 'Note'};
+var MARK = "Jay's note: ";   // where the rule book keeps his note, inside EVIDENCE (flows/rules.py)
+function noteIn(r) { var p = (r.EVIDENCE || '').split(' | ').filter(function (x) { return x.indexOf(MARK) === 0; })[0]; return p ? p.slice(MARK.length) : ''; }
+function evidence(r) { return (r.EVIDENCE || '').split(' | ').filter(function (x) { return x.indexOf(MARK) !== 0; }).join(' | '); }
+function noteNow(r, a) { return a && a.fields && a.fields.NOTE !== undefined ? a.fields.NOTE : r ? noteIn(r) : ''; }
+var queue = {};   // one answer's saves go out one after the other, so an earlier one never lands last
 
 function save(a) { mine[a.id] = a; a.state = 'saving'; keep(); draw(); send(a); }
 function send(a) {
-  call('rulesSave', [{id: a.id, rule: a.rule, action: a.action, fields: a.fields || {}, was: a.was || {}}]).then(function (r) {
+  var n = a.n = (a.n || 0) + 1, body = {id: a.id, rule: a.rule, action: a.action, fields: a.fields || {}, was: a.was || {}};
+  queue[a.id] = (queue[a.id] || Promise.resolve()).then(function () { return call('rulesSave', [body]); }).then(function (r) {
+    if (a.n !== n) return;
+    if (r.late && a.action !== 'CANCELLED' && a.rule !== 'NEW' && a.fields && a.fields.NOTE) {  // Claude took it meanwhile: the note goes as its own answer
+      delete mine[a.id]; return save({id: id(), rule: a.rule, action: 'NOTE', fields: {NOTE: a.fields.NOTE}, was: {}}); }
     if (a.action === 'CANCELLED') { delete mine[a.id]; if (r.late) return refresh(); } else a.state = r.late ? 'taken' : 'saved';
     keep(); draw();
-  }).catch(function () { a.state = 'failed'; keep(); draw(); });
+  }).catch(function () { if (a.n !== n) return; a.state = 'failed'; keep(); draw(); });
 }
 function id() { return 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
 function was(r) { var o = {}; ['PRINTED NAME', 'NOTE WORD', 'ACCOUNT', 'AKA', 'AMOUNT FROM', 'AMOUNT TO', 'DAY', 'STATUS'].forEach(function (h) { o[h] = r[h] || ''; }); return o; }
-function answer(r, action, fields) { save({id: id(), rule: r ? r.RULE : 'NEW', action: action, fields: fields || {}, was: r ? was(r) : {}, text: r ? who(r) : ''}); }
+function answer(r, action, fields) {
+  var old = r ? answerFor(r.RULE) : null;
+  if (old && old.action === 'NOTE' && old.state !== 'taken') { old.fields = Object.assign({NOTE: old.fields.NOTE}, fields || {}); old.action = action; old.was = was(r); return save(old); }
+  save({id: id(), rule: r ? r.RULE : 'NEW', action: action, fields: fields || {}, was: r ? was(r) : {}, text: r ? who(r) : ''});
+}
+function saveNote(r, a, text) {
+  if (a && a.state !== 'taken') { a.fields = Object.assign({}, a.fields, {NOTE: text}); if (r && !Object.keys(a.was || {}).length) a.was = was(r); return save(a); }
+  save({id: id(), rule: r.RULE, action: 'NOTE', fields: {NOTE: text}, was: was(r)});
+}
+function undo(a) {   // the answer goes, a note written with it stays
+  if (a.action !== 'NOTE' && a.rule !== 'NEW' && a.fields && a.fields.NOTE) { a.action = 'NOTE'; a.fields = {NOTE: a.fields.NOTE}; } else a.action = 'CANCELLED';
+  save(a);
+}
+function openNote(r, a) {
+  var s = $('form'), b = s.firstElementChild; b.textContent = ''; s.hidden = false; s.scrollTop = 0;
+  b.appendChild(el('h1', '', 'Note for Claude')); b.appendChild(el('div', 'sub', who(r || a.fields)));
+  var l = el('label', '', 'Claude reads it before using the rule'), t = el('textarea'); t.id = 'f-note'; t.maxLength = 500; l.htmlFor = t.id; t.value = noteNow(r, a);
+  b.appendChild(l); b.appendChild(t); var row = el('div', 'row'); b.appendChild(row);
+  row.appendChild(button('Cancel', '', function () { s.hidden = true; }));
+  row.appendChild(button('Save', 'primary', function () { s.hidden = true; if (t.value.trim() !== noteNow(r, a)) saveNote(r, r ? answerFor(r.RULE) : a, t.value.trim()); }));
+  t.focus();
+}
 
-function stateLine(a) {
+function stateLine(a, r) {
   var box = el('div'), s = el('div', 'state' + (a.state === 'failed' ? ' bad' : ' ok'),
-    WORDS[a.action] + ': ' + ({saving: 'saving…', saved: 'saved, applied at the next run', failed: 'not saved yet, it is kept on this phone', taken: 'already applied'}[a.state] || 'saved'));
+    WORDS[a.action] + ': ' + ({saving: 'saving…', saved: 'saved, waiting for Claude', failed: 'not saved yet, it is kept on this phone', taken: 'already applied'}[a.state] || 'saved'));
   var row = el('div', 'row');
   if (a.state === 'failed') row.appendChild(button('Try again', 'small', function () { save(a); }));
-  if (a.state !== 'saving' && a.state !== 'taken') row.appendChild(button('Undo', 'small', function () {
-    if (a.state === 'failed' && a.neverSent) { delete mine[a.id]; keep(); draw(); } else { a.action = 'CANCELLED'; save(a); } }));
+  if (a.state !== 'saving' && a.state !== 'taken') row.appendChild(button('Undo', 'small', function () { undo(a); }));
+  if (a.action !== 'NOTE' && a.state !== 'taken') row.appendChild(button('Note', 'small', function () { openNote(r, a); }));
   box.appendChild(s); box.appendChild(row); return box;
 }
 function card(r) {
@@ -109,17 +140,17 @@ function card(r) {
   if (shown.ACCOUNT) { w.appendChild(document.createTextNode(' → ')); w.appendChild(el('span', 'acc', shown.ACCOUNT)); }
   c.appendChild(w);
   if (what(shown)) c.appendChild(el('div', 'what', what(shown)));
-  if (ask && r.EVIDENCE) c.appendChild(el('div', 'sub', r.EVIDENCE));
+  if (ask && evidence(r)) c.appendChild(el('div', 'sub', evidence(r)));
   if (r['PRINTED NAME']) c.appendChild(el('div', 'sub', 'Printed as: ' + r['PRINTED NAME']));
-  if (a) { c.appendChild(stateLine(a)); return c; }
+  if (noteNow(r, a)) c.appendChild(el('div', 'sub', 'Your note: ' + noteNow(r, a)));
+  if (a) { c.appendChild(stateLine(a, r)); if (a.action !== 'NOTE' || a.state === 'taken') return c; }
   var row = el('div', 'row');
-  if (ask) {
-    row.appendChild(button('Yes', 'primary', function () { answer(r, 'YES'); }));
-    row.appendChild(button('No', '', function () { answer(r, 'NO'); }));
-  }
+  if (ask) row.appendChild(button('Yes', 'primary', function () { answer(r, 'YES'); }));
   if (ask && !r['VAT SHARE'] || r.STATUS === 'ACTIVE' && !r.GRAB && !r['DOCUMENT EXPECTED'] && !ended(r)) row.appendChild(button('Change', ask ? '' : 'small', function () { openForm(r); }));
-  if (r.STATUS === 'ACTIVE' && !r.GRAB && !ended(r)) row.appendChild(button('Stop', 'small', function () { answer(r, 'STOP'); }));
-  if (row.children.length) c.appendChild(row);
+  if (ask) { c.appendChild(row); row = el('div', 'row'); }
+  row.appendChild(button('Note', 'small', function () { openNote(r, answerFor(r.RULE)); }));
+  row.appendChild(button('Remove', 'small', function () { answer(r, 'REMOVE'); }));
+  c.appendChild(row);
   return c;
 }
 function ended(r) { var m = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(r.TO || ''); return !!m && new Date(m[3], m[2] - 1, +m[1] + 1) < new Date(); }
@@ -132,13 +163,15 @@ function draw() {
   var ask = data.rules.filter(function (r) { return r.STATUS === 'PROPOSED' || r.STATUS === 'SUSPENDED'; });
   var left = ask.filter(function (r) { return !answerFor(r.RULE); });
   m.appendChild(el('h2', '', ask.length ? 'To decide: ' + left.length + (left.length < ask.length ? ' of ' + ask.length : '') : 'Nothing to decide'));
+  m.appendChild(el('div', 'sub', 'Your answers wait for Claude, who checks each one before it is used. When you have finished, say so in your conversation with Claude.'));
+  m.lastChild.style.marginBottom = '10px';
   ask.forEach(function (r) { m.appendChild(card(r)); });
   var fresh = Object.keys(mine).map(function (i) { return mine[i]; }).filter(function (a) { return a.rule === 'NEW' && a.action !== 'CANCELLED'; });
   if (fresh.length) {
     m.appendChild(el('h2', '', 'New rules'));
     fresh.forEach(function (a) { var c = el('div', 'card'), f = a.fields, w = el('div');
       w.appendChild(el('span', 'who', who(f))); w.appendChild(document.createTextNode(' → ')); w.appendChild(el('span', 'acc', f.ACCOUNT)); c.appendChild(w);
-      if (what(f)) c.appendChild(el('div', 'what', what(f))); c.appendChild(stateLine(a)); m.appendChild(c); });
+      if (what(f)) c.appendChild(el('div', 'what', what(f))); if (f.NOTE) c.appendChild(el('div', 'sub', 'Your note: ' + f.NOTE)); c.appendChild(stateLine(a, null)); m.appendChild(c); });
   }
   if (data.done.length) {
     m.appendChild(el('h2', '', 'Last answers'));
@@ -152,7 +185,7 @@ function draw() {
   s.oninput = draw; m.appendChild(s); if (had) { s.focus(); s.setSelectionRange(find.length, find.length); }
   var q = find.trim().toLowerCase(), any = false;
   Object.keys(NAMES).forEach(function (k) {
-    var rs = data.rules.filter(function (r) { return r.CATEGORY === k && ask.indexOf(r) < 0 && r.STATUS !== 'NO' &&
+    var rs = data.rules.filter(function (r) { return r.CATEGORY === k && ask.indexOf(r) < 0 && r.STATUS !== 'NO' && (r.EVIDENCE || '').indexOf('removed by Jay ') < 0 &&
       (!q || [r.AKA, r['PRINTED NAME'], r['NOTE WORD'], r.ACCOUNT, r.GRAB, r.RULE].join(' ').toLowerCase().indexOf(q) >= 0); });
     if (!rs.length) return;
     any = true;
@@ -189,13 +222,15 @@ function openForm(r) {
     box.appendChild(l); box.appendChild(a);
     if (kind === 'month') { var t = el('div', 'two'), x = el('div'), y = el('div'); t.appendChild(x); t.appendChild(y); box.appendChild(t);
       field(x, 'AMOUNT FROM', 'Amount, or lowest', v['AMOUNT FROM']); field(y, 'AMOUNT TO', 'Highest, if it varies', v['AMOUNT TO'] === v['AMOUNT FROM'] ? '' : v['AMOUNT TO']);
-      field(box, 'DAY', 'Day of the month', v.DAY, '5 or 5-7'); }
+      field(box, 'DAY', 'Day of the month', v.DAY, '5, 5-7, or 28-5 over the end of the month'); }
+    var nl = el('label', '', 'Note for Claude (optional)'), nt = el('textarea'); nt.name = 'NOTE'; nt.id = 'f-NOTE'; nl.htmlFor = nt.id; nt.maxLength = 500; nt.value = r ? noteNow(r, answerFor(r.RULE)) : ''; box.appendChild(nl); box.appendChild(nt);
   }
   fields();
   var err = el('div', 'state bad'), row = el('div', 'row'); b.appendChild(err); b.appendChild(row);
   row.appendChild(button('Cancel', '', function () { s.hidden = true; }));
   row.appendChild(button(r && r.STATUS !== 'ACTIVE' ? 'Save as Yes' : 'Save', 'primary', function () {
-    var f = {}; box.querySelectorAll('input,select').forEach(function (i) { f[i.name] = i.value.trim(); });
+    var f = {}; box.querySelectorAll('input,select,textarea').forEach(function (i) { f[i.name] = i.value.trim(); });
+    if (!f.NOTE && !(r && noteNow(r, answerFor(r.RULE)))) delete f.NOTE;
     if ('NOTE WORD' in f && !f['NOTE WORD']) return err.textContent = 'Type the word.';
     if ('PRINTED NAME' in f && !f['PRINTED NAME']) return err.textContent = 'Type the name.';
     if (!f.ACCOUNT && !(r && !r.ACCOUNT)) return err.textContent = 'Choose the account.';
